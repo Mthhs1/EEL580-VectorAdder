@@ -1,0 +1,91 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{float}
+
+\raggedbottom
+
+\sloppy
+
+\title{Arquitetura de Computadores --- Vector Adder}
+
+\author{Matheus da Silva Conceição --- DRE\@: 125050534}
+
+\address{PESC --- Universidade Federal do Rio de Janeiro (UFRJ)
+  \email{matheuswnscf@poli.ufrj.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\section{Contextualização}
+
+\par{Antes de tudo, vale mencionar como os Full-Adders tradicionais funcionam. Eles recebem três bits 
+de entrada: dois bits de dados e um bit de carry (que é o resultado do carry da operação anterior). 
+O Full-Adder realiza a soma desses três bits e produz um bit de resultado e um bit de carry para a próxima operação. 
+A propagação do carry ocorre quando o bit de carry gerado por um Full-Adder é passado para o próximo Full-Adder na cadeia, 
+o que pode levar a atrasos significativos em operações de adição de múltiplos bits.
+}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{digital_Logic1.png} 
+    \caption{Full adder com propagação de carry.}\label{fig:fig1}
+\end{figure}
+
+\par{Uma alternativa a esse método é o circuito de Carry Look-Ahead, que é uma abordagem que visa reduzir esse tempo de propagação do carry. 
+Ele utiliza uma estrutura de árvore para calcular os carries de forma mais eficiente. 
+Em vez de esperar que o carry seja propagado sequencialmente, o Carry Look-Ahead calcula os carries em paralelo, 
+o que pode resultar em um desempenho significativamente melhor, especialmente para operações de adição de múltiplos bits.
+}
+
+\par{Entretanto, é importante notar que o circuito de Carry Look-Ahead pode ser mais complexo em termos de hardware,
+o que pode levar a um aumento no custo e na área do circuito.}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{carrylookahead.png} 
+    \caption{Circuitos de Carry Look-Ahead.}\label{fig:fig2}
+\end{figure}
+
+\par{Em resumo, a escolha entre o método tradicional de Full-Adders e o circuito de Carry Look-Ahead depende das necessidades específicas do projeto,
+considerando fatores como desempenho, complexidade e custo.}
+
+\section{Sobre a implementação}
+
+\par{A ideia do projeto é implementar um Vector Adder utilizando o circuito de Carry Look-Ahead.
+Entretanto, não apenas implementar o circuito, mas também de forma que ele não fique custoso 
+em termos de hardware, ou seja, que ele seja eficiente.
+}
+
+\par{Para isso, é necessário utilizar a tecnologia Bit-sliced (presente na ALU 74S181 
+e no gerador de carry-lookahead 74S182), que é uma técnica eficiente que permite
+criar blocos de Somadores (por exemplo, somadores de 4 bits) e combiná-los em cascata para criar somadores
+maiores de 4, 8, 16 bits. A junção do Carry Look-Ahead com a tecnologia Bit-slice é uma abordagem eficiente 
+para criar um Vector Adder que seja rápido e não custoso em termos de hardware.}
+
+\par{ A implementação desenvolvida no arquivo \path{vector_adder_and_subtractor.v}
+segue essa ideia de forma hierárquica. O circuito opera sobre vetores de 32 bits, 
+mas organiza a lógica em 8 grupos de 4 bits. Dessa forma, a arquitetura consegue 
+reutilizar blocos menores, mantendo a modularidade do projeto e reduzindo o atraso causado 
+pela propagação sequencial do carry. Além disso, o módulo também suporta tanto soma quanto 
+subtração, bem como diferentes larguras vetoriais, selecionadas pelo sinal \texttt{vecSize\_i}
+}.
+
+\par{\textbf{Passo 1: Preparação do operando B.} A seleção entre soma e subtração é feita com base no complemento de dois. Quando \texttt{mode\_i = 0}, o operando \texttt{B\_i} é mantido inalterado e o circuito realiza \texttt{A + B}. Quando \texttt{mode\_i = 1}, cada bit de \texttt{B\_i} é invertido por meio de uma operação XOR com um vetor de uns, produzindo \texttt{\textasciitilde B}. Como o próprio sinal \texttt{mode\_i} também é utilizado como carry de entrada inicial, a operação resultante passa a ser \texttt{A + \textasciitilde B + 1}, o que equivale a \texttt{A - B}.}
+
+\par{\textbf{Passo 2: Geração dos sinais p e g por bit.} Para cada bit, são gerados dois sinais fundamentais da arquitetura carry-lookahead: o sinal de propagação \texttt{p\_bit} e o sinal de geração \texttt{g\_bit}. O sinal \texttt{p\_bit} indica se um carry de entrada pode atravessar aquele bit, enquanto \texttt{g\_bit} indica se aquele bit gera carry por conta própria. Esses sinais são calculados em paralelo para os 32 bits e formam a base de toda a lógica de adição e subtração.}
+
+\par{\textbf{Passo 3: Geração dos sinais P e G por grupo.} Os 32 bits são divididos em 8 grupos de 4 bits. Para cada grupo, o circuito calcula \texttt{p\_group}, que representa a capacidade de propagação do carry em todo o bloco, e \texttt{g\_group}, que indica se aquele bloco gera carry independentemente do carry de entrada. Essa etapa resume o comportamento de cada slice de 4 bits e reduz a complexidade da lógica global.}
+
+\par{\textbf{Passo 4: Lógica de carry entre grupos.} Com base nos sinais \texttt{p\_group} e \texttt{g\_group}, o módulo calcula os carries entre os grupos de 4 bits. O vetor \texttt{c} representa carries pré-calculados considerando o maior encadeamento possível. Em seguida, o vetor \texttt{c\_group\_in} define o carry de entrada efetivo de cada grupo de acordo com \texttt{vecSize\_i}. Quando \texttt{vecSize\_i = 11}, toda a palavra de 32 bits opera como uma única soma ou subtração. Quando \texttt{vecSize\_i = 10}, o carry é reiniciado na metade da palavra, formando duas operações independentes de 16 bits. Quando \texttt{vecSize\_i = 01}, o reinício ocorre a cada 8 bits. Por fim, quando \texttt{vecSize\_i = 00}, cada grupo de 4 bits opera de forma independente.}
+
+\par{\textbf{Passo 5: Propagação de carry dentro dos grupos.} Depois de definir o carry de entrada de cada bloco, o circuito calcula os carries internos de cada grupo de 4 bits utilizando carry-lookahead local. Assim, os sinais de carry para cada bit não precisam ser obtidos por propagação sequencial. Em vez disso, eles são derivados diretamente a partir de \texttt{g\_bit}, \texttt{p\_bit} e do carry de entrada do grupo, acelerando a operação dentro de cada slice.}
+
+\par{\textbf{Passo 6: Cálculo final da soma.} A saída final \texttt{S\_o} é obtida pela operação XOR entre o sinal de propagação por bit \texttt{p\_bit} e o carry de entrada correspondente \texttt{c\_bit\_in}. Esse é o mesmo princípio de um Full-Adder convencional, em que o bit de soma é dado por \texttt{Sum = Propagate xor Carry\_in}. Como os carries já foram antecipados nas etapas anteriores, a soma final é produzida de forma rápida e paralela.}
+
+\end{document}
